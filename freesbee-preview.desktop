@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Preview
+Name[pt_BR]=Pré-visualização
+GenericName=Image and PDF Viewer
+GenericName[pt_BR]=Visualizador de Imagens e PDF
+Comment=View images and PDF documents on Freesbee
+Comment[pt_BR]=Visualize imagens e documentos PDF no Freesbee
+Exec=freesbee-preview %f
+Icon=freesbee-preview
+Terminal=false
+Categories=Graphics;Viewer;Office;
+MimeType=image/png;image/jpeg;image/webp;image/gif;image/bmp;image/svg+xml;image/tiff;application/pdf;
+Keywords=preview;image;photo;picture;viewer;pdf;document;
+Keywords[pt_BR]=preview;pré-visualização;imagem;foto;visualizador;pdf;documento;
