@@ -30,6 +30,9 @@ void testFormattingAndZoom()
     expect(formatFileSize(512) == QStringLiteral("512 B"), "formatFileSize(512)");
     expect(formatFileSize(4096) == QStringLiteral("4 KiB"), "formatFileSize(4 KiB)");
     expect(formatFileSize(4410000) == QStringLiteral("4.2 MiB"), "formatFileSize(4.2 MiB)");
+    QLocale::setDefault(QLocale(QLocale::Portuguese, QLocale::Brazil));
+    expect(formatFileSize(4410000) == QStringLiteral("4,2 MiB"), "formatFileSize in pt_BR");
+    QLocale::setDefault(QLocale::c());
 
     expect(clampZoom(0.01) == 0.10, "clampZoom lower bound");
     expect(clampZoom(20.0) == 8.0, "clampZoom upper bound");

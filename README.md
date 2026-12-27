@@ -53,6 +53,12 @@ cmake --build build
 - `F1` — Open Help
 - `Ctrl+Q` — Quit
 
+## Security
+
+> [!IMPORTANT]
+> Please do not report security problems in public issues: email
+> security@freesbee.dev instead. See [SECURITY.md](SECURITY.md).
+
 ## License
 
 BSD-2-Clause. See [LICENSE](LICENSE).

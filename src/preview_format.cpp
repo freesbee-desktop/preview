@@ -4,6 +4,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QImageReader>
+#include <QLocale>
 #include <QSet>
 #include <QUrl>
 #include <algorithm>
@@ -44,6 +45,8 @@ const QSet<QString> &imageExtensions()
 
 } // namespace
 
+// Numbers follow the default QLocale ("4.2 MiB" in English, "4,2 MiB" in
+// Portuguese); the tests fix it to C.
 QString formatFileSize(qint64 bytes)
 {
     if (bytes <= 0)
@@ -55,12 +58,12 @@ QString formatFileSize(qint64 bytes)
 
     const double v = static_cast<double>(bytes);
     if (v >= GiB)
-        return QString::number(v / GiB, 'f', 2) + QStringLiteral(" GiB");
+        return QLocale().toString(v / GiB, 'f', 2) + QStringLiteral(" GiB");
     if (v >= MiB)
-        return QString::number(v / MiB, 'f', 1) + QStringLiteral(" MiB");
+        return QLocale().toString(v / MiB, 'f', 1) + QStringLiteral(" MiB");
     if (v >= KiB)
-        return QString::number(v / KiB, 'f', 0) + QStringLiteral(" KiB");
-    return QString::number(bytes) + QStringLiteral(" B");
+        return QLocale().toString(v / KiB, 'f', 0) + QStringLiteral(" KiB");
+    return QLocale().toString(bytes) + QStringLiteral(" B");
 }
 
 QString sanitizeText(const QString &raw, int maxLength)

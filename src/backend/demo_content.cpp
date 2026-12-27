@@ -1,10 +1,40 @@
 #include "backend/demo_content.h"
 
 #include <QFont>
+#include <QFontMetricsF>
 #include <QLinearGradient>
 #include <QPainter>
 #include <QPainterPath>
 #include <QRadialGradient>
+
+
+namespace {
+
+// The demo pages are drawn on 96 dpi images; the text search matches are
+// measured on (the heading and body, at the reference width) is laid out
+// at that width and scaled, so the matches land on the words at any zoom.
+constexpr int kDotsPerMeter96 = 3780;
+
+void setPixelSizeF(QFont &font, qreal px)
+{
+    font.setPointSizeF(px * 72.0 / 96.0);
+    // Hinting rounds each glyph's advance to whole pixels, which adds up
+    // along a line at small sizes; without it advances stay fractional.
+    font.setHintingPreference(QFont::PreferNoHinting);
+}
+
+const QImage &referenceDevice()
+{
+    static const QImage device = [] {
+        QImage image(1, 1, QImage::Format_ARGB32_Premultiplied);
+        image.setDotsPerMeterX(kDotsPerMeter96);
+        image.setDotsPerMeterY(kDotsPerMeter96);
+        return image;
+    }();
+    return device;
+}
+
+} // namespace
 
 namespace freesbee::preview {
 
@@ -232,15 +262,36 @@ QVector<SearchMatch> searchDemoPdf(const QString &query)
     if (needle.isEmpty())
         return {};
 
+    // Where a match sits, measured with the fonts renderDemoPdfPage draws
+    // the page with, at its reference width (560 px, sc = 1); fonts scale
+    // with the page, so the fractions hold at any size.
+    constexpr qreal kRefWidth = 560.0;
+    constexpr qreal kMargin = 44.0;
+    QFont titleFont(QStringLiteral("Inter Variable"));
+    setPixelSizeF(titleFont, 22.0);
+    titleFont.setWeight(QFont::Bold);
+    QFont headFont(QStringLiteral("Inter Variable"));
+    setPixelSizeF(headFont, 13.5);
+    headFont.setWeight(QFont::DemiBold);
+    QFont bodyFont(QStringLiteral("Inter Variable"));
+    setPixelSizeF(bodyFont, 12.0);
+    const auto span = [&](const QFont &font, const QString &text, int pos) {
+        const QFontMetricsF fm(font, &referenceDevice());
+        const qreal x = (kMargin + fm.horizontalAdvance(text.left(pos))) / kRefWidth;
+        const qreal w = fm.horizontalAdvance(text.mid(pos, needle.size())) / kRefWidth;
+        const qreal pad = 2.0 / kRefWidth;
+        return qMakePair(x - pad, w + 2 * pad);
+    };
+
     QVector<SearchMatch> matches;
     const auto &pages = demoPdfPages();
     for (int pIdx = 0; pIdx < pages.size(); ++pIdx) {
         const auto &pg = pages[pIdx];
-        if (pg.heading.contains(needle, Qt::CaseInsensitive)) {
-            const int hpos = pg.heading.indexOf(needle, 0, Qt::CaseInsensitive);
-            const qreal hx = 0.078 + (static_cast<qreal>(hpos) / 36.0) * 0.78;
-            const qreal hw = qMax<qreal>(0.055, (static_cast<qreal>(needle.size()) / 32.0) * 0.80);
-            matches.append({pIdx, QRectF(hx, 0.103, qMin(0.84 - hx, hw), 0.040)});
+        int hpos = pg.heading.indexOf(needle, 0, Qt::CaseInsensitive);
+        while (hpos >= 0) {
+            const auto [hx, hw] = span(titleFont, pg.heading, hpos);
+            matches.append({pIdx, QRectF(hx, 0.103, hw, 0.040)});
+            hpos = pg.heading.indexOf(needle, hpos + needle.size(), Qt::CaseInsensitive);
         }
         qreal y = 0.21;
         for (const QString &line : pg.lines) {
@@ -248,11 +299,11 @@ QVector<SearchMatch> searchDemoPdf(const QString &query)
                 y += 0.022;
                 continue;
             }
+            const bool isSub = line.startsWith(QStringLiteral("1.")) || line.startsWith(QStringLiteral("2."));
             int pos = line.indexOf(needle, 0, Qt::CaseInsensitive);
             while (pos >= 0) {
-                const qreal x = 0.085 + (static_cast<qreal>(pos) / 72.0) * 0.80;
-                const qreal w = qMax<qreal>(0.04, (static_cast<qreal>(needle.size()) / 72.0) * 0.80);
-                matches.append({pIdx, QRectF(qMin(0.86, x), y - 0.004, qMin(0.88 - x, w), 0.032)});
+                const auto [x, w] = span(isSub ? headFont : bodyFont, line, pos);
+                matches.append({pIdx, QRectF(x, y - 0.004, w, 0.032)});
                 pos = line.indexOf(needle, pos + needle.size(), Qt::CaseInsensitive);
             }
             y += 0.036;
@@ -272,6 +323,8 @@ QImage renderDemoPdfPage(int pageIndex, const QSize &size, const QVector<SearchM
     const qreal sc = static_cast<qreal>(w) / 560.0;
 
     QImage img(w, h, QImage::Format_ARGB32_Premultiplied);
+    img.setDotsPerMeterX(kDotsPerMeter96);
+    img.setDotsPerMeterY(kDotsPerMeter96);
     img.fill(QColor(252, 252, 250));
 
     QPainter p(&img);
@@ -306,25 +359,36 @@ QImage renderDemoPdfPage(int pageIndex, const QSize &size, const QVector<SearchM
     }
 
     QFont monoFont(QStringLiteral("JetBrains Mono"));
-    monoFont.setPixelSize(qMax(8, qRound(10.5 * sc)));
+    setPixelSizeF(monoFont, qMax<qreal>(8, 10.5 * sc));
     monoFont.setWeight(QFont::DemiBold);
     p.setFont(monoFont);
     p.setPen(QColor(100, 116, 139));
     p.drawText(QRectF(44 * sc, 52 * sc, w - 88 * sc, 18 * sc), Qt::AlignLeft | Qt::AlignVCenter, pg.kicker);
 
+    // The heading and the body are laid out at the reference width (the
+    // painter scaled by sc), so they sit exactly where searchDemoPdf
+    // measured them, whatever the zoom.
+    const auto drawScaled = [&](const QRectF &r, int flags, const QString &text) {
+        p.save();
+        p.translate(r.topLeft());
+        p.scale(sc, sc);
+        p.drawText(QRectF(0, 0, r.width() / sc, r.height() / sc), flags, text);
+        p.restore();
+    };
+
     QFont titleFont(QStringLiteral("Inter Variable"));
-    titleFont.setPixelSize(qMax(12, qRound(22 * sc)));
+    setPixelSizeF(titleFont, 22.0);
     titleFont.setWeight(QFont::Bold);
     p.setFont(titleFont);
     p.setPen(QColor(20, 40, 61));
-    p.drawText(QRectF(44 * sc, 74 * sc, w - 88 * sc, 34 * sc), Qt::AlignLeft | Qt::AlignVCenter, pg.heading);
+    drawScaled(QRectF(44 * sc, 74 * sc, w - 88 * sc, 34 * sc), Qt::AlignLeft | Qt::AlignVCenter, pg.heading);
 
     QFont headFont(QStringLiteral("Inter Variable"));
-    headFont.setPixelSize(qMax(9, qRound(13.5 * sc)));
+    setPixelSizeF(headFont, 13.5);
     headFont.setWeight(QFont::DemiBold);
 
     QFont bodyFont(QStringLiteral("Inter Variable"));
-    bodyFont.setPixelSize(qMax(8, qRound(12.0 * sc)));
+    setPixelSizeF(bodyFont, 12.0);
 
     qreal y = 0.21 * h;
     for (const QString &line : pg.lines) {
@@ -335,7 +399,7 @@ QImage renderDemoPdfPage(int pageIndex, const QSize &size, const QVector<SearchM
         const bool isSub = line.startsWith(QStringLiteral("1.")) || line.startsWith(QStringLiteral("2."));
         p.setFont(isSub ? headFont : bodyFont);
         p.setPen(isSub ? QColor(20, 40, 61) : QColor(51, 65, 85));
-        p.drawText(QRectF(44 * sc, y, w - 88 * sc, 24 * sc), Qt::AlignLeft | Qt::AlignVCenter, line);
+        drawScaled(QRectF(44 * sc, y, w - 88 * sc, 24 * sc), Qt::AlignLeft | Qt::AlignVCenter, line);
         y += 0.036 * h;
     }
 
@@ -347,7 +411,7 @@ QImage renderDemoPdfPage(int pageIndex, const QSize &size, const QVector<SearchM
     p.drawRoundedRect(QRectF(44 * sc, cy, w - 88 * sc, ch), 6 * sc, 6 * sc);
 
     monoFont.setWeight(QFont::Medium);
-    monoFont.setPixelSize(qMax(8, qRound(11.0 * sc)));
+    setPixelSizeF(monoFont, qMax<qreal>(8, 11.0 * sc));
     p.setFont(monoFont);
     p.setPen(QColor(20, 40, 61));
     qreal cly = cy + 12 * sc;
@@ -358,7 +422,7 @@ QImage renderDemoPdfPage(int pageIndex, const QSize &size, const QVector<SearchM
 
     // Footer
     monoFont.setWeight(QFont::Normal);
-    monoFont.setPixelSize(qMax(8, qRound(10 * sc)));
+    setPixelSizeF(monoFont, qMax<qreal>(8, 10 * sc));
     p.setFont(monoFont);
     p.setPen(QColor(148, 163, 184));
     p.drawText(QRectF(44 * sc, h - 38 * sc, w - 88 * sc, 20 * sc),
