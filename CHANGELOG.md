@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Build: built as C++20 (C++17 before), the standard Freesbee and its apps
+  follow.
+
 ## 0.45.0
 
 - New: first public release of Preview (`freesbee-preview`):
